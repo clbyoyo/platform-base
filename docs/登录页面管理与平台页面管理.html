@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>页面配置管理 - 原型方案</title>
+<style>
+  :root {
+    --primary: #409eff;
+    --primary-dark: #337ecc;
+    --text: #303133;
+    --text-regular: #606266;
+    --text-secondary: #909399;
+    --border: #dcdfe6;
+    --border-light: #ebeef5;
+    --bg: #f5f7fa;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--text); background: var(--bg); font-size: 14px; }
+  button, input { font-family: inherit; }
+  .layout { min-height: 100vh; display: flex; flex-direction: column; }
+
+  /* ===== 顶部导航 ===== */
+  .header { height: 50px; background: #fff; border-bottom: 1px solid var(--border-light); display: flex; align-items: center; padding: 0 20px; flex-shrink: 0; box-shadow: 0 1px 4px rgba(0,0,0,.04); z-index: 5; }
+  .logo { width: 200px; display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; color: #1f2d3d; }
+  .logo-mark { width: 24px; height: 24px; border-radius: 5px; background: var(--primary); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; }
+  .header-center { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text-secondary); }
+  .header-right { display: flex; align-items: center; gap: 18px; color: var(--text-regular); }
+
+  /* ===== 主体布局 ===== */
+  .body { display: flex; flex: 1; min-height: 0; }
+  .sidebar { width: 200px; background: #fff; border-right: 1px solid var(--border-light); flex-shrink: 0; padding: 8px 0; }
+  .menu-item { height: 44px; display: flex; align-items: center; padding: 0 20px; color: var(--text-regular); cursor: pointer; gap: 10px; }
+  .menu-item:hover { background: #f5f7fa; }
+  .menu-item .ico { width: 16px; height: 16px; border-radius: 3px; background: #c0c4cc; flex-shrink: 0; }
+  .menu-item.active { background: #ecf5ff; color: var(--primary); }
+  .menu-item.active .ico { background: var(--primary); }
+  .menu-group { height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; color: var(--text-regular); cursor: pointer; }
+  .menu-group:hover { background: #f5f7fa; }
+  .arrow { font-size: 10px; transition: transform .2s; }
+  .menu-group.open .arrow { transform: rotate(180deg); }
+  .submenu { display: none; background: #fafafa; padding: 4px 0; }
+  .submenu.open { display: block; }
+  .submenu-item { height: 40px; display: flex; align-items: center; padding: 0 20px 0 46px; color: var(--text-regular); cursor: pointer; font-size: 13px; gap: 6px; }
+  .submenu-item:hover { background: #f0f2f5; }
+  .submenu-item.active { color: var(--primary); background: #ecf5ff; font-weight: 500; }
+  .badge { background: #f56c6c; color: #fff; font-size: 10px; padding: 1px 4px; border-radius: 3px; }
+  .dot { width: 5px; height: 5px; border-radius: 50%; background: #c0c4cc; flex-shrink: 0; }
+  .submenu-item.active .dot { background: var(--primary); }
+
+  /* ===== 内容区 ===== */
+  .content { flex: 1; min-width: 0; padding: 16px 20px 40px; }
+  .breadcrumb { color: var(--text-secondary); font-size: 13px; margin-bottom: 12px; }
+  .breadcrumb b { color: var(--text-regular); font-weight: 400; }
+  .page-card { background: #fff; border-radius: 4px; box-shadow: 0 2px 12px rgba(0,0,0,.06); min-height: 560px; }
+
+  /* Tab */
+  .tabs { display: flex; border-bottom: 1px solid var(--border-light); padding: 0 24px; }
+  .tab { padding: 16px 20px; color: var(--text-regular); cursor: pointer; position: relative; font-size: 14px; }
+  .tab:hover { color: var(--primary); }
+  .tab.active { color: var(--primary); font-weight: 600; }
+  .tab.active::after { content: ""; position: absolute; bottom: -1px; left: 20px; right: 20px; height: 2px; background: var(--primary); border-radius: 2px; }
+
+  /* 表单 */
+  .panel { display: none; padding: 26px 32px 30px; }
+  .panel.active { display: block; }
+  .form-row { display: flex; align-items: flex-start; margin-bottom: 24px; min-height: 36px; }
+  .form-label { width: 100px; flex-shrink: 0; text-align: right; padding-right: 18px; line-height: 32px; color: var(--text-regular); font-size: 13px; }
+  .form-cell { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+  .hint { color: var(--text-secondary); font-size: 12px; }
+  .hint-block { width: 100%; line-height: 1.9; }
+
+  /* radio */
+  .radio { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text-regular); }
+  .radio-dot { width: 14px; height: 14px; border: 1px solid #c0c4cc; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
+  .radio.checked .radio-dot { border-color: var(--primary); }
+  .radio.checked .radio-dot::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); }
+  .radio.checked { color: var(--text); }
+
+  /* 下划线输入框 */
+  .underline-input { width: 340px; height: 32px; border: none; border-bottom: 1px solid var(--border); background: transparent; outline: none; font-size: 14px; color: var(--text); padding: 0 2px; }
+  .underline-input:focus { border-bottom-color: var(--primary); }
+  .underline-input::placeholder { color: #c0c4cc; }
+  .custom-url { display: none; width: 300px; height: 32px; border: 1px solid var(--border); border-radius: 4px; padding: 0 10px; outline: none; }
+  .custom-url.show { display: block; }
+  .custom-url:focus { border-color: var(--primary); }
+
+  /* switch */
+  .switch { width: 40px; height: 20px; border-radius: 10px; background: #c0c4cc; position: relative; cursor: pointer; transition: background .2s; flex-shrink: 0; }
+  .switch::after { content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #fff; top: 2px; left: 2px; transition: left .2s; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+  .switch.on { background: var(--primary); }
+  .switch.on::after { left: 22px; }
+
+  /* 缩略图卡片 */
+  .style-card, .color-card { width: 200px; border: 1px solid #e4e7ed; border-radius: 4px; background: #fff; cursor: pointer; overflow: hidden; transition: border-color .2s, box-shadow .2s; position: relative; }
+  .style-card:hover, .color-card:hover { border-color: var(--primary); }
+  .style-card.selected, .color-card.selected { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+  .card-check { display: none; position: absolute; top: 0; right: 0; width: 24px; height: 24px; background: var(--primary); color: #fff; border-radius: 0 3px 0 12px; font-size: 12px; align-items: center; justify-content: center; padding: 0 2px 6px 7px; }
+  .selected .card-check { display: flex; }
+  .card-name { padding: 10px 12px; font-size: 13px; color: var(--text-regular); display: flex; align-items: center; justify-content: space-between; }
+  .selected .card-name { color: var(--primary); }
+  .card-name a { color: var(--primary); text-decoration: none; font-size: 12px; }
+
+  /* 登录风格缩略图 */
+  .thumb { height: 116px; position: relative; overflow: hidden; }
+  .thumb-login-default { background: linear-gradient(135deg, #eaf0f8, #c8d7ea); }
+  .thumb-login-blue { background: linear-gradient(135deg, #1666d8, #2aa8e8); }
+  .thumb-login-box { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 104px; height: 74px; background: #fff; border-radius: 4px; box-shadow: 0 6px 16px rgba(0,0,0,.18); padding: 11px; }
+  .thumb-login-box .line { height: 5px; background: #e4e7ed; border-radius: 2px; margin-bottom: 7px; }
+  .thumb-login-box .line.short { width: 60%; }
+  .thumb-login-box .line.btn { height: 10px; background: var(--primary); width: 100%; margin: 9px 0 0; }
+  .thumb-dots { position: absolute; right: 14px; bottom: 12px; display: flex; gap: 4px; }
+  .thumb-dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.85); }
+  .thumb-dots i:nth-child(2) { background: #7fe6ff; }
+
+  /* 背景图片预览 */
+  .bg-preview { width: 330px; height: 190px; border-radius: 3px; position: relative; overflow: hidden; background: linear-gradient(135deg, #d2b08a, #a97c52); cursor: pointer; }
+  .bg-preview .paper { position: absolute; left: 52px; top: 18px; width: 230px; height: 158px; background: #fff; transform: rotate(-7deg); box-shadow: 0 5px 16px rgba(0,0,0,.28); padding: 16px; }
+  .bg-preview .paper .pt { height: 6px; background: #d7dde3; width: 45%; margin-bottom: 6px; border-radius: 1px; }
+  .bg-preview .paper .pt.short { width: 30%; margin-bottom: 10px; }
+  .bg-preview .bars { height: 66px; display: flex; align-items: flex-end; gap: 8px; padding-left: 4px; }
+  .bg-preview .bars i { flex: 1; background: #45b6d9; border-radius: 2px 2px 0 0; height: 60%; }
+  .bg-preview .bars i:nth-child(2) { height: 85%; background: #f5a623; }
+  .bg-preview .bars i:nth-child(3) { height: 45%; background: #45b6d9; }
+  .bg-preview .bars i:nth-child(4) { height: 70%; background: #7ed3a0; }
+  .bg-preview .bars i:nth-child(5) { height: 35%; background: #45b6d9; }
+  .bg-preview .paper .rows { margin-top: 10px; }
+  .bg-preview .paper .rows i { display: block; height: 4px; background: #e4e7ed; margin-bottom: 5px; border-radius: 1px; }
+  .bg-preview .paper .rows i:nth-child(2) { width: 80%; }
+  .bg-preview .paper .rows i:nth-child(3) { width: 65%; }
+  .bg-overlay { position: absolute; inset: 0; background: rgba(255,255,255,.42); display: flex; align-items: center; justify-content: center; }
+  .upload-circle { width: 44px; height: 44px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.15); display: flex; align-items: center; justify-content: center; color: var(--text-regular); }
+
+  /* 平台配色缩略图 */
+  .thumb-platform { height: 116px; background: #f7f9fc; }
+  .thumb-platform .side { position: absolute; left: 0; top: 0; bottom: 0; width: 32px; background: #eef1f6; padding: 8px 5px; }
+  .thumb-platform .side i { display: block; height: 4px; background: #cdd5e0; margin-bottom: 7px; border-radius: 1px; }
+  .thumb-platform .main { position: absolute; left: 32px; right: 0; top: 0; bottom: 0; padding: 8px 8px; }
+  .thumb-platform .main .topbar { height: 8px; background: #e4eaf2; border-radius: 1px; margin-bottom: 7px; }
+  .thumb-platform .main .chart { height: 46px; border: 1px solid #e4eaf2; background: #fff; display: flex; align-items: flex-end; gap: 5px; padding: 6px 8px; }
+  .thumb-platform .main .chart i { flex: 1; background: #5b8ff9; border-radius: 1px 1px 0 0; height: 55%; }
+  .thumb-platform .main .chart i:nth-child(2) { background: #61ddaa; height: 80%; }
+  .thumb-platform .main .chart i:nth-child(3) { height: 40%; }
+  .thumb-platform .main .chart i:nth-child(4) { background: #61ddaa; height: 65%; }
+  .thumb-platform .main .list { margin-top: 6px; height: 8px; background: #e4eaf2; border-radius: 1px; }
+  .thumb-platform.dark .side { background: #1b2432; }
+  .thumb-platform.dark .side i { background: #4a5568; }
+  .thumb-platform.dark { background: #232c3b; }
+  .thumb-platform.dark .main .topbar { background: #344058; }
+  .thumb-platform.dark .main .chart { background: #2c374b; border-color: #3a4760; }
+  .thumb-platform.dark .main .list { background: #344058; }
+  .thumb-platform.custom { background: #eef3fb; }
+  .thumb-platform.custom .side { background: #dee7f6; }
+  .thumb-platform.custom .main .chart i:nth-child(2) { background: #f5a623; }
+  .thumb-custom-art { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 66px; height: 66px; border-radius: 16px; background: linear-gradient(135deg, #5b8ff9, #2f6bd8); display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 14px rgba(47,107,216,.3); }
+  .thumb-custom-art::after { content: ""; width: 22px; height: 22px; border: 5px solid #fff; border-radius: 4px; transform: rotate(45deg); }
+  .thumb-platform.custom .side, .thumb-platform.custom .main { opacity: .25; }
+
+  /* 颜色与上传 */
+  .color-box { width: 34px; height: 24px; border: 1px solid var(--border); border-radius: 3px; background: #1e88e5; padding: 2px; cursor: pointer; }
+  .color-box input { width: 100%; height: 100%; border: none; padding: 0; background: transparent; cursor: pointer; }
+  .upload-btn { height: 28px; padding: 0 12px; border: 1px solid var(--border); background: #fff; border-radius: 3px; color: var(--text-regular); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+  .upload-btn:hover { border-color: var(--primary); color: var(--primary); }
+  .file-name { color: var(--text-regular); font-size: 13px; }
+  .preview-img { width: 330px; height: 190px; object-fit: cover; border-radius: 3px; display: none; }
+
+  /* 操作按钮 */
+  .form-actions { display: flex; gap: 12px; padding: 18px 0 0 100px; border-top: 1px solid var(--border-light); margin-top: 28px; }
+  .btn { height: 34px; padding: 0 20px; border-radius: 4px; border: 1px solid var(--border); background: #fff; color: var(--text-regular); cursor: pointer; font-size: 13px; }
+  .btn:hover { border-color: var(--primary); color: var(--primary); }
+  .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn-primary:hover { background: var(--primary-dark); border-color: var(--primary-dark); color: #fff; }
+
+  /* 占位面板 */
+  .placeholder { padding: 70px 20px; text-align: center; color: var(--text-secondary); }
+  .placeholder .big { font-size: 42px; color: #d8dee8; margin-bottom: 14px; }
+  .placeholder h3 { color: var(--text-regular); font-size: 15px; font-weight: 500; margin-bottom: 8px; }
+
+  /* 预览弹窗 */
+  .modal-mask { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 50; align-items: center; justify-content: center; }
+  .modal-mask.show { display: flex; }
+  .modal { width: 480px; background: #fff; border-radius: 6px; overflow: hidden; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+  .modal-head { height: 46px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; border-bottom: 1px solid var(--border-light); font-size: 15px; font-weight: 500; }
+  .modal-close { cursor: pointer; font-size: 20px; color: var(--text-secondary); line-height: 1; }
+  .modal-body { padding: 24px; background: #f0f2f5; display: flex; justify-content: center; }
+  .login-preview { width: 400px; height: 260px; border-radius: 6px; background: linear-gradient(135deg, #1e88e5, #2aa8e8); position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+  .login-preview.with-bg { background-size: cover; background-position: center; }
+  .login-preview .lp-box { width: 230px; background: rgba(255,255,255,.97); border-radius: 6px; padding: 20px 22px; box-shadow: 0 8px 24px rgba(0,0,0,.18); text-align: center; }
+  .login-preview .lp-logo { width: 36px; height: 36px; border-radius: 6px; object-fit: contain; margin: 0 auto 8px; display: none; }
+  .login-preview .lp-title { font-size: 15px; font-weight: 600; margin-bottom: 16px; color: #303133; }
+  .login-preview .lp-field { height: 30px; border-bottom: 1px solid #dcdfe6; display: flex; align-items: center; margin-bottom: 12px; text-align: left; color: #909399; font-size: 12px; }
+  .login-preview .lp-field span { width: 40px; }
+  .login-preview .lp-btn { width: 100%; height: 30px; border: none; border-radius: 4px; color: #fff; background: #1e88e5; font-size: 13px; }
+  .login-preview .lp-footer { font-size: 10px; color: #909399; margin-top: 12px; display: none; }
+
+  /* toast */
+  .toast { display: none; position: fixed; top: 70px; left: 50%; transform: translateX(-50%); background: #fff; border: 1px solid #e4e7ed; box-shadow: 0 4px 16px rgba(0,0,0,.12); padding: 12px 22px; border-radius: 4px; z-index: 100; font-size: 13px; color: var(--text); }
+  .toast.show { display: block; }
+  .toast::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #67c23a; margin-right: 8px; }
+  .note-bar { background: #fdf6ec; border: 1px solid #faecd8; color: #b88230; padding: 10px 14px; border-radius: 4px; font-size: 12px; margin-bottom: 16px; line-height: 1.7; }
+  .note-bar b { color: #a06b20; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <!-- 顶部 -->
+  <header class="header">
+    <div class="logo"><span class="logo-mark">芋</span><span id="headerTitle">芋道管理系统</span></div>
+    <div class="header-center"><span class="dot"></span> 原型方案演示 · 非真实后台</div>
+    <div class="header-right"><span>系统管理</span><span>管理员</span></div>
+  </header>
+  <div class="body">
+    <!-- 左侧菜单 -->
+    <aside class="sidebar">
+      <div class="menu-item"><span class="ico"></span>首页</div>
+      <div class="menu-item"><span class="ico"></span>作者动态</div>
+      <div class="menu-item"><span class="ico"></span>Boot 开发文档</div>
+      <div class="menu-item"><span class="ico"></span>Cloud 开发文档</div>
+      <div class="menu-group open" id="sysGroup"><span><span class="ico" style="display:inline-block;vertical-align:-3px;margin-right:10px"></span>系统管理</span><span class="arrow">▲</span></div>
+      <div class="submenu open" id="sysSubmenu">
+        <div class="submenu-item active" data-page="login"><span class="dot"></span>登录页面管理 <span class="badge">新增</span></div>
+        <div class="submenu-item" data-page="platform"><span class="dot"></span>平台页面管理 <span class="badge">新增</span></div>
+        <div class="submenu-item"><span class="dot"></span>用户管理</div>
+        <div class="submenu-item"><span class="dot"></span>角色管理</div>
+        <div class="submenu-item"><span class="dot"></span>菜单管理</div>
+      </div>
+      <div class="menu-group"><span><span class="ico" style="display:inline-block;vertical-align:-3px;margin-right:10px"></span>基础设施</span><span class="arrow">▲</span></div>
+    </aside>
+
+    <!-- 内容 -->
+    <main class="content">
+      <div class="breadcrumb">系统管理 / <b id="crumb">登录页面管理</b></div>
+      <div class="note-bar"><b>原型说明：</b>本页为交互原型，用于确认界面与字段。左侧「登录页面管理」「平台页面管理」为本次新增菜单；顶部五个标签沿用参考图的配置分类，当前先实现「登录页」和「平台样式」两个页签。可点击各控件体验交互，确认后再进行前后端开发。</div>
+      <div class="page-card">
+        <div class="tabs">
+          <div class="tab active" data-tab="login">登录页</div>
+          <div class="tab" data-tab="theme">平台主题</div>
+          <div class="tab" data-tab="style">平台样式</div>
+          <div class="tab" data-tab="catalog">目录样式</div>
+          <div class="tab" data-tab="report">报表样式</div>
+        </div>
+
+        <!-- ========== 登录页 ========== -->
+        <div class="panel active" id="panel-login">
+          <div class="form-row">
+            <div class="form-label">登录方式</div>
+            <div class="form-cell">
+              <label class="radio checked" data-radio="login"><span class="radio-dot"></span>登录页插件</label>
+              <label class="radio" data-radio="custom"><span class="radio-dot"></span>设置登录网页</label>
+              <input class="custom-url" id="customUrl" placeholder="请输入自定义登录页地址，如 https://example.com/login" />
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-label">登录标题</div>
+            <div class="form-cell"><input class="underline-input" id="loginTitle" value="YT数据决策系统" /></div>
+          </div>
+          <div class="form-row">
+            <div class="form-label">显示品牌信息</div>
+            <div class="form-cell"><div class="switch" data-switch></div><span class="hint">控制登录页底部是否显示帆软品牌信息</span></div>
+          </div>
+          <div class="form-row">
+            <div class="form-label">显示备案信息</div>
+            <div class="form-cell"><div class="switch" data-switch></div><span class="hint">控制登录页底部是否显示备案信息</span></div>
+          </div>
+          <div class="form-row">
+            <div class="form-label">登录风格</div>
+            <div class="form-cell">
+              <div class="style-card" data-style="default">
+                <div class="thumb thumb-login-default"><div class="thumb-login-box"><div class="line"></div><div class="line short"></div><div class="line btn"></div></div></div>
+                <div class="card-name">默认</div><div class="card-check">✓</div>
+              </div>
+              <div class="style-card selected" data-style="blue">
+                <div class="thumb thumb-login-blue"><div class="thumb-login-box"><div class="line"></div><div class="line short"></div><div class="line btn"></div></div><div class="thumb-dots"><i></i><i></i><i></i></div></div>
+                <div class="card-name">FR蔚蓝主题</div><div class="card-check">✓</div>
+              </div>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-label">登录Logo</div>
+            <div class="form-cell">
+              <span class="file-name" id="loginLogoName">resources.png</span>
+              <button class="upload-btn" onclick="document.getElementById('loginLogoInput').click()">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>上传
+              </button>
+              <input type="file" id="loginLogoInput" accept="image/*" hidden />
+              <span class="hint">提示：为使显示效果较佳，请选择尺寸不小于 100*100 的图片，支持 PNG、JPG 等格式</span>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-label">登录主题色</div>
+            <div class="form-cell"><div class="color-box"><input type="color" id="loginColor" value="#1e88e5" /></div><span class="hint">用于按钮等组件颜色</span></div>
+          </div>
+          <div class="form-row">
+            <div class="form-label">背景图片</div>
+            <div class="form-cell">
+              <div class="bg-preview" id="bgPreview" onclick="document.getElementById('bgInput').click()">
+                <div class="paper"><div class="pt"></div><div class="pt short"></div><div class="bars"><i></i><i></i><i></i><i></i><i></i></div><div class="rows"><i></i><i></i><i></i></div></div>
+                <div class="bg-overlay"><div class="upload-circle"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></div></div>
+              </div>
+              <img class="preview-img" id="bgImg" />
+              <input type="file" id="bgInput" accept="image/*" hidden />
+              <div class="hint hint-block">· 建议图片尺寸不小于 1920×1080<br />· 支持 PNG、JPG 等格式</div>
+            </div>
+          </div>
+          <div class="form-actions"><button class="btn btn-primary" onclick="toast('登录页配置已保存（原型演示）')">保存配置</button><button class="btn" onclick="openPreview()">预览登录页</button></div>
+        </div>
+
+        <!-- ========== 平台样式 ========== -->
+        <div class="panel" id="panel-style">
+          <div class="form-row">
+            <div class="form-label">平台标题</div>
+            <div class="form-cell"><input class="underline-input" id="platformTitle" value="YT数据决策系统" /></div>
+          </div>
+          <div class="form-row">
+            <div class="form-label">平台Logo</div>
+            <div class="form-cell">
+              <span class="file-name" id="platformLogoName">未上传</span>
+              <button class="upload-btn" onclick="document.getElementById('platformLogoInput').click()">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>上传
+              </button>
+              <input type="file" id="platformLogoInput" accept="image/*" hidden />
+              <span class="hint">提示：为使显示效果较佳，请选择尺寸不小于 60*60 的图片，支持 PNG、JPG 等格式</span>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-label">配色</div>
+            <div class="form-cell">
+              <div class="color-card" data-color="light">
+                <div class="thumb thumb-platform"><div class="side"><i></i><i></i><i></i><i></i></div><div class="main"><div class="topbar"></div><div class="chart"><i></i><i></i><i></i><i></i></div><div class="list"></div></div></div>
+                <div class="card-name">浅色</div><div class="card-check">✓</div>
+              </div>
+              <div class="color-card selected" data-color="dark">
+                <div class="thumb thumb-platform dark"><div class="side"><i></i><i></i><i></i><i></i></div><div class="main"><div class="topbar"></div><div class="chart"><i></i><i></i><i></i><i></i></div><div class="list"></div></div></div>
+                <div class="card-name">深色</div><div class="card-check">✓</div>
+              </div>
+              <div class="color-card" data-color="custom">
+                <div class="thumb thumb-platform custom"><div class="thumb-custom-art"></div><div class="side"><i></i><i></i><i></i></div><div class="main"><div class="topbar"></div><div class="chart"><i></i><i></i><i></i></div></div></div>
+                <div class="card-name">自定义 <a href="javascript:void(0)" onclick="toast('打开自定义配色编辑器（原型演示）')">编辑</a></div><div class="card-check">✓</div>
+              </div>
+            </div>
+          </div>
+          <div class="form-actions"><button class="btn btn-primary" onclick="toast('平台样式配置已保存（原型演示）')">保存配置</button><button class="btn" onclick="toast('已切换为「' + selectedColor + '」配色（原型演示）')">预览平台首页</button></div>
+        </div>
+
+        <!-- ========== 占位页签 ========== -->
+        <div class="panel" id="panel-theme"><div class="placeholder"><div class="big">◫</div><h3>平台主题</h3><div>该页签为后续规划模块，本方案先实现「登录页」与「平台样式」配置。</div></div></div>
+        <div class="panel" id="panel-catalog"><div class="placeholder"><div class="big">▤</div><h3>目录样式</h3><div>该页签为后续规划模块，本方案先实现「登录页」与「平台样式」配置。</div></div></div>
+        <div class="panel" id="panel-report"><div class="placeholder"><div class="big">▦</div><h3>报表样式</h3><div>该页签为后续规划模块，本方案先实现「登录页」与「平台样式」配置。</div></div></div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- 登录页预览弹窗 -->
+<div class="modal-mask" id="modalMask">
+  <div class="modal">
+    <div class="modal-head"><span>登录页效果预览</span><span class="modal-close" onclick="closePreview()">×</span></div>
+    <div class="modal-body">
+      <div class="login-preview" id="loginPreview">
+        <div class="lp-box">
+          <img class="lp-logo" id="lpLogo" />
+          <div class="lp-title" id="lpTitle">YT数据决策系统</div>
+          <div class="lp-field"><span>用户</span><input style="border:none;outline:none;flex:1;background:transparent" placeholder="请输入用户名" /></div>
+          <div class="lp-field"><span>密码</span><input type="password" style="border:none;outline:none;flex:1;background:transparent" placeholder="请输入密码" /></div>
+          <button class="lp-btn" id="lpBtn">登 录</button>
+          <div class="lp-footer" id="lpFooter">品牌信息 · 备案信息</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast">配置已保存</div>
+
+<script>
+  var selectedColor = 'dark';
+  var loginLogoUrl = '';
+  var bgUrl = '';
+
+  // 左侧菜单 <-> 页签 联动
+  function showPanel(tab) {
+    document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('active', t.dataset.tab === tab); });
+    document.querySelectorAll('.panel').forEach(function (p) { p.classList.toggle('active', p.id === 'panel-' + tab); });
+    var page = (tab === 'style') ? 'platform' : 'login';
+    document.querySelectorAll('.submenu-item').forEach(function (m) { m.classList.toggle('active', m.dataset.page === page); });
+    document.getElementById('crumb').textContent = (page === 'platform' ? '平台页面管理' : '登录页面管理');
+  }
+  document.querySelectorAll('.tab').forEach(function (t) {
+    t.addEventListener('click', function () { showPanel(t.dataset.tab); });
+  });
+  document.querySelectorAll('.submenu-item[data-page]').forEach(function (m) {
+    m.addEventListener('click', function () { showPanel(m.dataset.page === 'platform' ? 'style' : 'login'); });
+  });
+
+  // radio
+  document.querySelectorAll('.radio').forEach(function (r) {
+    r.addEventListener('click', function () {
+      document.querySelectorAll('.radio').forEach(function (x) { x.classList.remove('checked'); });
+      r.classList.add('checked');
+      document.getElementById('customUrl').classList.toggle('show', r.dataset.radio === 'custom');
+    });
+  });
+
+  // switch
+  document.querySelectorAll('[data-switch]').forEach(function (s) {
+    s.addEventListener('click', function () { s.classList.toggle('on'); });
+  });
+
+  // 登录风格卡片
+  document.querySelectorAll('.style-card').forEach(function (c) {
+    c.addEventListener('click', function () {
+      document.querySelectorAll('.style-card').forEach(function (x) { x.classList.remove('selected'); });
+      c.classList.add('selected');
+    });
+  });
+
+  // 配色卡片
+  document.querySelectorAll('.color-card').forEach(function (c) {
+    c.addEventListener('click', function (e) {
+      if (e.target.tagName === 'A') return;
+      document.querySelectorAll('.color-card').forEach(function (x) { x.classList.remove('selected'); });
+      c.classList.add('selected');
+      selectedColor = c.dataset.color;
+    });
+  });
+
+  // 平台标题联动左上角系统名
+  document.getElementById('platformTitle').addEventListener('input', function (e) {
+    document.getElementById('headerTitle').textContent = e.target.value || '芋道管理系统';
+  });
+
+  // 上传预览
+  function bindUpload(inputId, fileNameId, callback) {
+    document.getElementById(inputId).addEventListener('change', function (e) {
+      var file = e.target.files[0];
+      if (!file) return;
+      document.getElementById(fileNameId).textContent = file.name;
+      var reader = new FileReader();
+      reader.onload = function (ev) { callback(ev.target.result); };
+      reader.readAsDataURL(file);
+    });
+  }
+  bindUpload('loginLogoInput', 'loginLogoName', function (url) {
+    loginLogoUrl = url;
+    var img = document.getElementById('lpLogo');
+    img.src = url;
+    img.style.display = 'block';
+  });
+  bindUpload('platformLogoInput', 'platformLogoName', function (url) {
+    var mark = document.getElementById('headerTitle').previousElementSibling;
+    mark.textContent = '';
+    mark.style.backgroundImage = 'url(' + url + ')';
+    mark.style.backgroundSize = 'cover';
+    mark.style.backgroundPosition = 'center';
+  });
+  document.getElementById('bgInput').addEventListener('change', function (e) {
+    var file = e.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function (ev) {
+      bgUrl = ev.target.result;
+      var img = document.getElementById('bgImg');
+      img.src = bgUrl;
+      img.style.display = 'block';
+      document.getElementById('bgPreview').style.display = 'none';
+    };
+    reader.readAsDataURL(file);
+  });
+
+  // 左侧菜单折叠
+  document.querySelectorAll('.menu-group').forEach(function (g) {
+    g.addEventListener('click', function () {
+      g.classList.toggle('open');
+      var sub = g.nextElementSibling;
+      if (sub && sub.classList.contains('submenu')) sub.classList.toggle('open');
+    });
+  });
+
+  // 预览弹窗
+  function openPreview() {
+    document.getElementById('lpTitle').textContent = document.getElementById('loginTitle').value || '登录';
+    document.getElementById('lpBtn').style.background = document.getElementById('loginColor').value;
+    var preview = document.getElementById('loginPreview');
+    if (bgUrl) {
+      preview.style.backgroundImage = 'url(' + bgUrl + ')';
+      preview.classList.add('with-bg');
+    } else {
+      preview.style.backgroundImage = '';
+      preview.classList.remove('with-bg');
+    }
+    var switches = document.querySelectorAll('[data-switch]');
+    document.getElementById('lpFooter').style.display = (switches[0].classList.contains('on') || switches[1].classList.contains('on')) ? 'block' : 'none';
+    document.getElementById('modalMask').classList.add('show');
+  }
+  function closePreview() { document.getElementById('modalMask').classList.remove('show'); }
+  document.getElementById('modalMask').addEventListener('click', function (e) { if (e.target === this) closePreview(); });
+
+  // toast
+  var toastTimer;
+  function toast(msg) {
+    var el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2200);
+  }
+</script>
+</body>
+</html>

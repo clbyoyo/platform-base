@@ -1,0 +1,506 @@
+From b095f5df92a066cbd8f85fa8e68314b89256c2a0 Mon Sep 17 00:00:00 2001
+From: clbyoyo <clbyoyo@qq.com>
+Date: Tue, 8 Dec 2026 13:01:18 +0800
+Subject: [PATCH] =?UTF-8?q?feat:=20=E6=96=B0=E5=A2=9E=E9=A1=B5=E9=9D=A2?=
+ =?UTF-8?q?=E9=85=8D=E7=BD=AE=E7=AE=A1=E7=90=86=EF=BC=88=E7=99=BB=E5=BD=95?=
+ =?UTF-8?q?=E9=A1=B5/=E5=B9=B3=E5=8F=B0=E6=A0=B7=E5=BC=8F=EF=BC=89?=
+ =?UTF-8?q?=E5=B9=B6=E5=90=AF=E7=94=A8=20AI/MCP=20=E6=A8=A1=E5=9D=97?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 启用 yudao-module-ai1-springai 模块与 MCP Server
+- 新增 PageConfigController/Service，基于 infra_config 存储登录页与平台样式配置
+- 新增升级 SQL：扩展 infra_config.value、菜单与权限
+- 数据库配置改为环境变量占位符，避免明文密码入库
+---
+ pom.xml                                       |   4 +-
+ sql/mysql/upgrade/20261208-page-config.sql    |  27 ++++
+ .../pageconfig/PageConfigController.java      |  71 +++++++++++
+ .../pageconfig/vo/LoginPageConfigVO.java      |  39 ++++++
+ .../admin/pageconfig/vo/PageConfigRespVO.java |  18 +++
+ .../pageconfig/vo/PlatformStyleConfigVO.java  |  24 ++++
+ .../service/pageconfig/PageConfigService.java |  39 ++++++
+ .../pageconfig/PageConfigServiceImpl.java     | 115 ++++++++++++++++++
+ yudao-server/pom.xml                          |  12 +-
+ .../src/main/resources/application-local.yaml |   8 +-
+ .../src/main/resources/application.yaml       |   4 +-
+ 11 files changed, 347 insertions(+), 14 deletions(-)
+ create mode 100644 sql/mysql/upgrade/20261208-page-config.sql
+ create mode 100644 yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/controller/admin/pageconfig/PageConfigController.java
+ create mode 100644 yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/controller/admin/pageconfig/vo/LoginPageConfigVO.java
+ create mode 100644 yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/controller/admin/pageconfig/vo/PageConfigRespVO.java
+ create mode 100644 yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/controller/admin/pageconfig/vo/PlatformStyleConfigVO.java
+ create mode 100644 yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/service/pageconfig/PageConfigService.java
+ create mode 100644 yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/service/pageconfig/PageConfigServiceImpl.java
+
+diff --git a/pom.xml b/pom.xml
+index 391a85a..118b0b9 100644
+--- a/pom.xml
++++ b/pom.xml
+@@ -31,8 +31,8 @@
+ <!--        <module>yudao-module-pms</module>-->
+ <!--        <module>yudao-module-oa</module>-->
+ <!--        <module>yudao-module-im</module>-->
+-<!-- 请参考 https://doc.iocoder.cn/ai/build/ 文档，启动 AI Agent 平台（SpringAI）！！！ -->
+-<!--        <module>yudao-module-ai1-springai</module>-->
++<!-- AI Agent 平台（SpringAI）：已启用，包含 MCP Client/Server -->
++        <module>yudao-module-ai1-springai</module>
+     </modules>
+ 
+     <name>${project.artifactId}</name>
+diff --git a/sql/mysql/upgrade/20261208-page-config.sql b/sql/mysql/upgrade/20261208-page-config.sql
+new file mode 100644
+index 0000000..965fb50
+--- /dev/null
++++ b/sql/mysql/upgrade/20261208-page-config.sql
+@@ -0,0 +1,27 @@
++-- 页面配置管理：登录页 / 平台样式
++-- 1) 扩展参数配置表的 value 字段，存放配置 JSON（含图片 URL，可能超过 500 字符）
++ALTER TABLE `infra_config` MODIFY COLUMN `value` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '参数键值';
++
++-- 2) 新增两个菜单：系统管理 -> 登录页面管理 / 平台页面管理
++-- 菜单 ID 使用 30001 / 30002，避免与现有菜单冲突
++INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
++VALUES (30001, '登录页面管理', 'infra:page-config:query', 2, 11, 1, 'login-page', 'ep:set', 'infra/pageConfig/login/index', 'PageConfigLogin', 0, b'1', b'1', b'1', 'admin', NOW(), 'admin', NOW(), b'0');
++
++INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
++VALUES (30002, '平台页面管理', 'infra:page-config:query', 2, 12, 1, 'platform-style', 'ep:monitor', 'infra/pageConfig/platform/index', 'PageConfigPlatform', 0, b'1', b'1', b'1', 'admin', NOW(), 'admin', NOW(), b'0');
++
++-- 3) 按钮权限
++INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
++VALUES (30003, '页面配置查询', 'infra:page-config:query', 3, 1, 30001, '', '', NULL, NULL, 0, b'1', b'1', b'1', 'admin', NOW(), 'admin', NOW(), b'0');
++INSERT INTO `system_menu` (`id`, `name`, `permission`, `type`, `sort`, `parent_id`, `path`, `icon`, `component`, `component_name`, `status`, `visible`, `keep_alive`, `always_show`, `creator`, `create_time`, `updater`, `update_time`, `deleted`)
++VALUES (30004, '页面配置更新', 'infra:page-config:update', 3, 2, 30001, '', '', NULL, NULL, 0, b'1', b'1', b'1', 'admin', NOW(), 'admin', NOW(), b'0');
++
++-- 4) 分配给超级管理员角色（role_id = 1）
++INSERT INTO `system_role_menu` (`role_id`, `menu_id`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`)
++VALUES (1, 30001, 'admin', NOW(), 'admin', NOW(), b'0', 0);
++INSERT INTO `system_role_menu` (`role_id`, `menu_id`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`)
++VALUES (1, 30002, 'admin', NOW(), 'admin', NOW(), b'0', 0);
++INSERT INTO `system_role_menu` (`role_id`, `menu_id`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`)
++VALUES (1, 30003, 'admin', NOW(), 'admin', NOW(), b'0', 0);
++INSERT INTO `system_role_menu` (`role_id`, `menu_id`, `creator`, `create_time`, `updater`, `update_time`, `deleted`, `tenant_id`)
++VALUES (1, 30004, 'admin', NOW(), 'admin', NOW(), b'0', 0);
+diff --git a/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/controller/admin/pageconfig/PageConfigController.java b/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/controller/admin/pageconfig/PageConfigController.java
+new file mode 100644
+index 0000000..b2abadd
+--- /dev/null
++++ b/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/controller/admin/pageconfig/PageConfigController.java
+@@ -0,0 +1,71 @@
++package cn.iocoder.yudao.module.infra.controller.admin.pageconfig;
++
++import cn.iocoder.yudao.framework.common.pojo.CommonResult;
++import cn.iocoder.yudao.framework.tenant.core.aop.TenantIgnore;
++import cn.iocoder.yudao.module.infra.controller.admin.pageconfig.vo.LoginPageConfigVO;
++import cn.iocoder.yudao.module.infra.controller.admin.pageconfig.vo.PageConfigRespVO;
++import cn.iocoder.yudao.module.infra.controller.admin.pageconfig.vo.PlatformStyleConfigVO;
++import cn.iocoder.yudao.module.infra.service.pageconfig.PageConfigService;
++import io.swagger.v3.oas.annotations.Operation;
++import io.swagger.v3.oas.annotations.tags.Tag;
++import jakarta.annotation.security.PermitAll;
++import jakarta.annotation.Resource;
++import jakarta.validation.Valid;
++import org.springframework.security.access.prepost.PreAuthorize;
++import org.springframework.validation.annotation.Validated;
++import org.springframework.web.bind.annotation.*;
++
++import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
++
++@Tag(name = "管理后台 - 页面配置（登录页 / 平台样式）")
++@RestController
++@RequestMapping("/infra/page-config")
++@Validated
++public class PageConfigController {
++
++    @Resource
++    private PageConfigService pageConfigService;
++
++    // ========== 管理端：需登录 + 权限 ==========
++
++    @GetMapping("/get")
++    @Operation(summary = "获取全部页面配置")
++    @PreAuthorize("@ss.hasPermission('infra:page-config:query')")
++    public CommonResult<PageConfigRespVO> getPageConfig() {
++        return success(pageConfigService.getPageConfig());
++    }
++
++    @PutMapping("/login")
++    @Operation(summary = "保存登录页配置")
++    @PreAuthorize("@ss.hasPermission('infra:page-config:update')")
++    public CommonResult<Boolean> saveLoginConfig(@Valid @RequestBody LoginPageConfigVO config) {
++        pageConfigService.saveLoginConfig(config);
++        return success(true);
++    }
++
++    @PutMapping("/platform")
++    @Operation(summary = "保存平台样式配置")
++    @PreAuthorize("@ss.hasPermission('infra:page-config:update')")
++    public CommonResult<Boolean> savePlatformConfig(@Valid @RequestBody PlatformStyleConfigVO config) {
++        pageConfigService.savePlatformConfig(config);
++        return success(true);
++    }
++
++    // ========== 公开端：登录页未登录时读取，故放行 ==========
++
++    @GetMapping("/public/login")
++    @Operation(summary = "获取登录页配置（公开）")
++    @PermitAll
++    @TenantIgnore
++    public CommonResult<LoginPageConfigVO> getPublicLoginConfig() {
++        return success(pageConfigService.getLoginConfig());
++    }
++
++    @GetMapping("/public/platform")
++    @Operation(summary = "获取平台样式配置（公开）")
++    @PermitAll
++    @TenantIgnore
++    public CommonResult<PlatformStyleConfigVO> getPublicPlatformConfig() {
++        return success(pageConfigService.getPlatformConfig());
++    }
++}
+diff --git a/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/controller/admin/pageconfig/vo/LoginPageConfigVO.java b/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/controller/admin/pageconfig/vo/LoginPageConfigVO.java
+new file mode 100644
+index 0000000..764034b
+--- /dev/null
++++ b/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/controller/admin/pageconfig/vo/LoginPageConfigVO.java
+@@ -0,0 +1,39 @@
++package cn.iocoder.yudao.module.infra.controller.admin.pageconfig.vo;
++
++import io.swagger.v3.oas.annotations.media.Schema;
++import lombok.Data;
++
++/**
++ * 登录页面配置
++ */
++@Data
++@Schema(description = "管理后台 - 登录页面配置")
++public class LoginPageConfigVO {
++
++    @Schema(description = "登录方式：plugin 插件 / web 自定义网页", example = "plugin")
++    private String loginMode;
++
++    @Schema(description = "自定义登录网页地址")
++    private String loginUrl;
++
++    @Schema(description = "登录标题", example = "YT数据决策系统")
++    private String title;
++
++    @Schema(description = "是否显示品牌信息")
++    private Boolean showBrand;
++
++    @Schema(description = "是否显示备案信息")
++    private Boolean showIcp;
++
++    @Schema(description = "登录风格：default / blue", example = "blue")
++    private String style;
++
++    @Schema(description = "登录 Logo 地址")
++    private String logoUrl;
++
++    @Schema(description = "登录主题色", example = "#1e88e5")
++    private String themeColor;
++
++    @Schema(description = "登录背景图片地址")
++    private String backgroundUrl;
++}
+diff --git a/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/controller/admin/pageconfig/vo/PageConfigRespVO.java b/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/controller/admin/pageconfig/vo/PageConfigRespVO.java
+new file mode 100644
+index 0000000..f022238
+--- /dev/null
++++ b/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/controller/admin/pageconfig/vo/PageConfigRespVO.java
+@@ -0,0 +1,18 @@
++package cn.iocoder.yudao.module.infra.controller.admin.pageconfig.vo;
++
++import io.swagger.v3.oas.annotations.media.Schema;
++import lombok.Data;
++
++/**
++ * 页面配置聚合响应
++ */
++@Data
++@Schema(description = "管理后台 - 页面配置聚合响应")
++public class PageConfigRespVO {
++
++    @Schema(description = "登录页面配置")
++    private LoginPageConfigVO login;
++
++    @Schema(description = "平台样式配置")
++    private PlatformStyleConfigVO platform;
++}
+diff --git a/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/controller/admin/pageconfig/vo/PlatformStyleConfigVO.java b/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/controller/admin/pageconfig/vo/PlatformStyleConfigVO.java
+new file mode 100644
+index 0000000..6d6a168
+--- /dev/null
++++ b/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/controller/admin/pageconfig/vo/PlatformStyleConfigVO.java
+@@ -0,0 +1,24 @@
++package cn.iocoder.yudao.module.infra.controller.admin.pageconfig.vo;
++
++import io.swagger.v3.oas.annotations.media.Schema;
++import lombok.Data;
++
++/**
++ * 平台样式配置
++ */
++@Data
++@Schema(description = "管理后台 - 平台样式配置")
++public class PlatformStyleConfigVO {
++
++    @Schema(description = "平台标题", example = "YT数据决策系统")
++    private String title;
++
++    @Schema(description = "平台 Logo 地址")
++    private String logoUrl;
++
++    @Schema(description = "配色方案：light 浅色 / dark 深色 / custom 自定义", example = "dark")
++    private String colorScheme;
++
++    @Schema(description = "自定义主色", example = "#409eff")
++    private String primaryColor;
++}
+diff --git a/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/service/pageconfig/PageConfigService.java b/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/service/pageconfig/PageConfigService.java
+new file mode 100644
+index 0000000..8a8565d
+--- /dev/null
++++ b/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/service/pageconfig/PageConfigService.java
+@@ -0,0 +1,39 @@
++package cn.iocoder.yudao.module.infra.service.pageconfig;
++
++import cn.iocoder.yudao.module.infra.controller.admin.pageconfig.vo.LoginPageConfigVO;
++import cn.iocoder.yudao.module.infra.controller.admin.pageconfig.vo.PageConfigRespVO;
++import cn.iocoder.yudao.module.infra.controller.admin.pageconfig.vo.PlatformStyleConfigVO;
++
++/**
++ * 页面配置 Service
++ *
++ * 配置数据以 JSON 形式存放在 infra_config 参数表中（租户忽略），
++ * 复用系统自带的参数配置能力，无需新建业务表。
++ */
++public interface PageConfigService {
++
++    /**
++     * 获取全部页面配置（登录页 + 平台样式）
++     */
++    PageConfigRespVO getPageConfig();
++
++    /**
++     * 只获取登录页配置（匿名可读）
++     */
++    LoginPageConfigVO getLoginConfig();
++
++    /**
++     * 只获取平台样式配置（匿名可读）
++     */
++    PlatformStyleConfigVO getPlatformConfig();
++
++    /**
++     * 保存登录页配置
++     */
++    void saveLoginConfig(LoginPageConfigVO config);
++
++    /**
++     * 保存平台样式配置
++     */
++    void savePlatformConfig(PlatformStyleConfigVO config);
++}
+diff --git a/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/service/pageconfig/PageConfigServiceImpl.java b/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/service/pageconfig/PageConfigServiceImpl.java
+new file mode 100644
+index 0000000..70408b4
+--- /dev/null
++++ b/yudao-module-infra/src/main/java/cn/iocoder/yudao/module/infra/service/pageconfig/PageConfigServiceImpl.java
+@@ -0,0 +1,115 @@
++package cn.iocoder.yudao.module.infra.service.pageconfig;
++
++import cn.hutool.core.util.StrUtil;
++import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
++import cn.iocoder.yudao.module.infra.controller.admin.pageconfig.vo.LoginPageConfigVO;
++import cn.iocoder.yudao.module.infra.controller.admin.pageconfig.vo.PageConfigRespVO;
++import cn.iocoder.yudao.module.infra.controller.admin.pageconfig.vo.PlatformStyleConfigVO;
++import cn.iocoder.yudao.module.infra.dal.dataobject.config.ConfigDO;
++import cn.iocoder.yudao.module.infra.dal.mysql.config.ConfigMapper;
++import cn.iocoder.yudao.module.infra.enums.config.ConfigTypeEnum;
++import jakarta.annotation.Resource;
++import lombok.extern.slf4j.Slf4j;
++import org.springframework.stereotype.Service;
++import org.springframework.validation.annotation.Validated;
++
++/**
++ * 页面配置 Service 实现类
++ *
++ * 配置数据以 JSON 形式存放在 infra_config 参数表中（该表已标注 @TenantIgnore，天然忽略租户），
++ * 复用系统自带的参数配置能力，无需新建业务表。
++ * 由于配置 JSON（含图片 URL）可能超过参数配置 VO 的 500 字符校验，这里直接通过 Mapper 读写 DO。
++ */
++@Service
++@Slf4j
++@Validated
++public class PageConfigServiceImpl implements PageConfigService {
++
++    /** 登录页配置键 */
++    public static final String KEY_LOGIN = "page.login.config";
++    /** 平台样式配置键 */
++    public static final String KEY_PLATFORM = "page.platform.config";
++
++    @Resource
++    private ConfigMapper configMapper;
++
++    @Override
++    public PageConfigRespVO getPageConfig() {
++        PageConfigRespVO resp = new PageConfigRespVO();
++        resp.setLogin(getLoginConfig());
++        resp.setPlatform(getPlatformConfig());
++        return resp;
++    }
++
++    @Override
++    public LoginPageConfigVO getLoginConfig() {
++        String value = getConfigValue(KEY_LOGIN);
++        LoginPageConfigVO config = StrUtil.isEmpty(value)
++                ? null : JsonUtils.parseObject(value, LoginPageConfigVO.class);
++        return config != null ? config : defaultLoginConfig();
++    }
++
++    @Override
++    public PlatformStyleConfigVO getPlatformConfig() {
++        String value = getConfigValue(KEY_PLATFORM);
++        PlatformStyleConfigVO config = StrUtil.isEmpty(value)
++                ? null : JsonUtils.parseObject(value, PlatformStyleConfigVO.class);
++        return config != null ? config : defaultPlatformConfig();
++    }
++
++    @Override
++    public void saveLoginConfig(LoginPageConfigVO config) {
++        saveConfig(KEY_LOGIN, "登录页面配置", JsonUtils.toJsonString(config));
++    }
++
++    @Override
++    public void savePlatformConfig(PlatformStyleConfigVO config) {
++        saveConfig(KEY_PLATFORM, "平台样式配置", JsonUtils.toJsonString(config));
++    }
++
++    // ==================== 内部方法 ====================
++
++    private String getConfigValue(String key) {
++        ConfigDO config = configMapper.selectByKey(key);
++        return config != null ? config.getValue() : null;
++    }
++
++    private void saveConfig(String key, String name, String value) {
++        ConfigDO exist = configMapper.selectByKey(key);
++        if (exist == null) {
++            ConfigDO config = new ConfigDO();
++            config.setCategory("page");
++            config.setName(name);
++            config.setConfigKey(key);
++            config.setValue(value);
++            config.setType(ConfigTypeEnum.SYSTEM.getType());
++            config.setVisible(true);
++            config.setRemark("页面配置管理自动生成");
++            configMapper.insert(config);
++        } else {
++            ConfigDO config = new ConfigDO();
++            config.setId(exist.getId());
++            config.setValue(value);
++            configMapper.updateById(config);
++        }
++    }
++
++    private LoginPageConfigVO defaultLoginConfig() {
++        LoginPageConfigVO config = new LoginPageConfigVO();
++        config.setLoginMode("plugin");
++        config.setTitle("芋道管理系统");
++        config.setShowBrand(false);
++        config.setShowIcp(false);
++        config.setStyle("default");
++        config.setThemeColor("#1e88e5");
++        return config;
++    }
++
++    private PlatformStyleConfigVO defaultPlatformConfig() {
++        PlatformStyleConfigVO config = new PlatformStyleConfigVO();
++        config.setTitle("芋道管理系统");
++        config.setColorScheme("light");
++        config.setPrimaryColor("#409eff");
++        return config;
++    }
++}
+diff --git a/yudao-server/pom.xml b/yudao-server/pom.xml
+index 584d35c..40dea9f 100644
+--- a/yudao-server/pom.xml
++++ b/yudao-server/pom.xml
+@@ -101,12 +101,12 @@
+ <!--            <version>${revision}</version>-->
+ <!--        </dependency>-->
+ 
+-        <!-- AI Agent 平台（SpringAI）。默认注释，保证编译速度 -->
+-<!--        <dependency>-->
+-<!--            <groupId>cn.iocoder.boot</groupId>-->
+-<!--            <artifactId>yudao-module-ai1-springai</artifactId>-->
+-<!--            <version>${revision}</version>-->
+-<!--        </dependency>-->
++        <!-- AI Agent 平台（SpringAI）：已启用，包含 MCP Client/Server -->
++        <dependency>
++            <groupId>cn.iocoder.boot</groupId>
++            <artifactId>yudao-module-ai1-springai</artifactId>
++            <version>${revision}</version>
++        </dependency>
+ 
+         <!-- IoT 物联网相关模块。默认注释，保证编译速度 -->
+ <!--        <dependency>-->
+diff --git a/yudao-server/src/main/resources/application-local.yaml b/yudao-server/src/main/resources/application-local.yaml
+index 7f45945..9742867 100644
+--- a/yudao-server/src/main/resources/application-local.yaml
++++ b/yudao-server/src/main/resources/application-local.yaml
+@@ -47,7 +47,7 @@ spring:
+       primary: master
+       datasource:
+         master:
+-          url: jdbc:mysql://127.0.0.1:3306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true&rewriteBatchedStatements=true # MySQL Connector/J 8.X 连接的示例
++          url: jdbc:mysql://127.0.0.1:3306/ruoyi-vue-pro-jdk17?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true&rewriteBatchedStatements=true # MySQL Connector/J 8.X 连接的示例
+           #          url: jdbc:mysql://127.0.0.1:3306/ruoyi-vue-pro?useSSL=true&allowPublicKeyRetrieval=true&useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true # MySQL Connector/J 5.X 连接的示例
+           #          url: jdbc:postgresql://127.0.0.1:5432/ruoyi-vue-pro # PostgreSQL 连接的示例
+           #          url: jdbc:oracle:thin:@127.0.0.1:1521:xe # Oracle 连接的示例
+@@ -57,7 +57,7 @@ spring:
+           #          url: jdbc:postgresql://127.0.0.1:5432/postgres # OpenGauss 连接的示例
+           #          url: jdbc:postgresql://127.0.0.1:5866/ruoyi-vue-pro # 瀚高 HighGo 连接的示例
+           username: root
+-          password: 123456
++          password: ${DB_PASSWORD:123456}
+           #          username: sa # SQL Server 连接的示例
+           #          password: Yudao@2024 # SQL Server 连接的示例
+           #          username: SYSDBA # DM 连接的示例
+@@ -68,9 +68,9 @@ spring:
+           #          password: 123456 # 瀚高 HighGo 连接的示例
+         slave: # 模拟从库，可根据自己需要修改
+           lazy: true # 开启懒加载，保证启动速度
+-          url: jdbc:mysql://127.0.0.1:3306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true&nullCatalogMeansCurrent=true
++          url: jdbc:mysql://127.0.0.1:3306/ruoyi-vue-pro-jdk17?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true&nullCatalogMeansCurrent=true
+           username: root
+-          password: 123456
++          password: ${DB_PASSWORD:123456}
+ #        tdengine: # IoT 数据库（需要 IoT 物联网，且 yudao.iot.storage.type 为 tdengine 再开启噢！）
+ #          lazy: true # 开启懒加载，保证启动速度
+ #          url: jdbc:TAOS-WS://127.0.0.1:6041/ruoyi_vue_pro?varcharAsString=true&enableAutoReconnect=true # 参见：https://t.zsxq.com/qaX9c，开启 TDengine WebSocket 自动重连
+diff --git a/yudao-server/src/main/resources/application.yaml b/yudao-server/src/main/resources/application.yaml
+index 7fd723f..89565e1 100644
+--- a/yudao-server/src/main/resources/application.yaml
++++ b/yudao-server/src/main/resources/application.yaml
+@@ -200,13 +200,13 @@ spring:
+       rerank: false # 是否开启“通义千问”的 Rerank 模型，填写 dashscope 开启
+     mcp:
+       server:
+-        enabled: false
++        enabled: true
+         name: yudao-mcp-server
+         version: 1.0.0
+         instructions: 一个 MCP 示例服务
+         sse-endpoint: /sse
+       client:
+-        enabled: false
++        enabled: false # 关闭 Spring AI 自动 MCP Client（示例 filesystem 地址 8089 不存在会拖垮启动）；项目自身的 MCP 管理为按需连接，不受影响
+         name: mcp
+         sse:
+           connections:
+-- 
+2.55.0.windows.3
+

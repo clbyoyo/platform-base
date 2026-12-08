@@ -1,0 +1,1154 @@
+From f43dd642267843893e0dc8db2d0d4685a11be8ac Mon Sep 17 00:00:00 2001
+From: clbyoyo <clbyoyo@qq.com>
+Date: Tue, 8 Dec 2026 13:01:36 +0800
+Subject: [PATCH] =?UTF-8?q?feat:=20=E9=A1=B5=E9=9D=A2=E9=85=8D=E7=BD=AE?=
+ =?UTF-8?q?=E7=AE=A1=E7=90=86=E4=B8=8E=E7=99=BB=E5=BD=95=E9=A1=B5=E5=AE=9A?=
+ =?UTF-8?q?=E5=88=B6?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 新增登录页面管理、平台页面管理两个配置页及 API
+- 新增 pageConfig store，登录成功后重新应用平台标题/Logo/配色
+- 登录页支持动态标题、Logo、主题色、背景图、品牌备案开关
+- 租户选择改为下拉（复用 simple-list 公开接口）
+- 精简登录页多余入口；首屏加载动画改为三点弹跳并去掉 Logo
+- 平台 Logo 与标题动态化；.npmrc 使用 hoisted 链接模式
+---
+ .npmrc                                        |   1 +
+ index.html                                    |  75 +++---
+ src/App.vue                                   |   6 +
+ src/api/infra/pageConfig/index.ts             |  57 +++++
+ src/layout/components/Logo/src/Logo.vue       |   6 +-
+ src/store/modules/pageConfig.ts               |  65 ++++++
+ src/store/modules/user.ts                     |   6 +
+ src/views/Login/Login.vue                     |  67 +++++-
+ src/views/Login/components/LoginForm.vue      | 150 ++++--------
+ src/views/infra/pageConfig/login/index.vue    | 211 +++++++++++++++++
+ src/views/infra/pageConfig/platform/index.vue | 219 ++++++++++++++++++
+ 11 files changed, 702 insertions(+), 161 deletions(-)
+ create mode 100644 .npmrc
+ create mode 100644 src/api/infra/pageConfig/index.ts
+ create mode 100644 src/store/modules/pageConfig.ts
+ create mode 100644 src/views/infra/pageConfig/login/index.vue
+ create mode 100644 src/views/infra/pageConfig/platform/index.vue
+
+diff --git a/.npmrc b/.npmrc
+new file mode 100644
+index 0000000..d67f374
+--- /dev/null
++++ b/.npmrc
+@@ -0,0 +1 @@
++node-linker=hoisted
+diff --git a/index.html b/index.html
+index 82ab77d..79abc61 100644
+--- a/index.html
++++ b/index.html
+@@ -45,73 +45,52 @@
+           text-align: center;
+         }
+ 
+-        .app-loading .app-loading-logo {
+-          width: 100px;
+-          margin: 0 auto 15px;
+-        }
+-
+         .app-loading .app-loading-item {
+-          position: relative;
+-          display: inline-block;
+-          width: 60px;
++          display: flex;
+           height: 60px;
+-          vertical-align: middle;
+-          border-radius: 50%;
++          justify-content: center;
++          align-items: center;
++          gap: 14px;
+         }
+ 
+-        .app-loading .app-loading-outter {
+-          position: absolute;
+-          width: 100%;
+-          height: 100%;
+-          border: 4px solid #2d8cf0;
+-          border-bottom: 0;
+-          border-left-color: transparent;
++        .app-loading .app-loading-dot {
++          width: 14px;
++          height: 14px;
++          background: linear-gradient(135deg, #19c6df, #347edf);
+           border-radius: 50%;
+-          animation: loader-outter 1s cubic-bezier(0.42, 0.61, 0.58, 0.41) infinite;
++          box-shadow: 0 4px 12px rgb(52 126 223 / 28%);
++          animation: loader-dot 1.3s ease-in-out infinite;
+         }
+ 
+-        .app-loading .app-loading-inner {
+-          position: absolute;
+-          top: calc(50% - 20px);
+-          left: calc(50% - 20px);
+-          width: 40px;
+-          height: 40px;
+-          border: 4px solid #87bdff;
+-          border-right: 0;
+-          border-top-color: transparent;
+-          border-radius: 50%;
+-          animation: loader-inner 1s cubic-bezier(0.42, 0.61, 0.58, 0.41) infinite;
++        .app-loading .app-loading-dot:nth-child(2) {
++          animation-delay: 0.16s;
+         }
+ 
+-        @keyframes loader-outter {
+-          0% {
+-            transform: rotate(0deg);
+-          }
+-
+-          100% {
+-            transform: rotate(360deg);
+-          }
++        .app-loading .app-loading-dot:nth-child(3) {
++          animation-delay: 0.32s;
+         }
+ 
+-        @keyframes loader-inner {
+-          0% {
+-            transform: rotate(0deg);
++        @keyframes loader-dot {
++          0%,
++          70%,
++          100% {
++            opacity: 0.35;
++            transform: translateY(0) scale(0.75);
+           }
+ 
+-          100% {
+-            transform: rotate(-360deg);
++          35% {
++            opacity: 1;
++            transform: translateY(-14px) scale(1.15);
+           }
+         }
+       </style>
+       <div class="app-loading">
+         <div class="app-loading-wrap">
+-          <div class="app-loading-title">
+-            <img src="/logo.gif" class="app-loading-logo" alt="Logo" />
+-            <div class="app-loading-title">%VITE_APP_TITLE%</div>
+-          </div>
++          <div class="app-loading-title">正在加载登录</div>
+           <div class="app-loading-item">
+-            <div class="app-loading-outter"></div>
+-            <div class="app-loading-inner"></div>
++            <span class="app-loading-dot"></span>
++            <span class="app-loading-dot"></span>
++            <span class="app-loading-dot"></span>
+           </div>
+         </div>
+       </div>
+diff --git a/src/App.vue b/src/App.vue
+index 7407d97..6ea3908 100644
+--- a/src/App.vue
++++ b/src/App.vue
+@@ -1,6 +1,7 @@
+ <script lang="ts" setup>
+ import { isDark } from '@/utils/is'
+ import { useAppStore } from '@/store/modules/app'
++import { usePageConfigStore } from '@/store/modules/pageConfig'
+ import { useDesign } from '@/hooks/web/useDesign'
+ import { CACHE_KEY, useCache } from '@/hooks/web/useCache'
+ import routerSearch from '@/components/RouterSearch/index.vue'
+@@ -23,6 +24,11 @@ const setDefaultTheme = () => {
+   appStore.setIsDark(isDarkTheme)
+ }
+ setDefaultTheme()
++
++// 加载平台样式配置：标题、Logo、配色（浅色/深色/自定义）。
++// 配置保存后重新加载页面（重新登录）即生效。
++const pageConfigStore = usePageConfigStore()
++pageConfigStore.applyPlatformConfig()
+ </script>
+ <template>
+   <ConfigGlobal :size="currentSize">
+diff --git a/src/api/infra/pageConfig/index.ts b/src/api/infra/pageConfig/index.ts
+new file mode 100644
+index 0000000..f765435
+--- /dev/null
++++ b/src/api/infra/pageConfig/index.ts
+@@ -0,0 +1,57 @@
++import request from '@/config/axios'
++
++// 登录页面配置
++export interface LoginPageConfigVO {
++  loginMode?: string
++  loginUrl?: string
++  title?: string
++  showBrand?: boolean
++  showIcp?: boolean
++  style?: string
++  logoUrl?: string
++  themeColor?: string
++  backgroundUrl?: string
++}
++
++// 平台样式配置
++export interface PlatformStyleConfigVO {
++  title?: string
++  logoUrl?: string
++  colorScheme?: string
++  primaryColor?: string
++}
++
++// 页面配置聚合
++export interface PageConfigRespVO {
++  login: LoginPageConfigVO
++  platform: PlatformStyleConfigVO
++}
++
++// ========== 管理端（需登录 + 权限）==========
++
++// 获取全部页面配置
++export const getPageConfig = () => {
++  return request.get<PageConfigRespVO>({ url: '/infra/page-config/get' })
++}
++
++// 保存登录页配置
++export const saveLoginConfig = (data: LoginPageConfigVO) => {
++  return request.put({ url: '/infra/page-config/login', data })
++}
++
++// 保存平台样式配置
++export const savePlatformConfig = (data: PlatformStyleConfigVO) => {
++  return request.put({ url: '/infra/page-config/platform', data })
++}
++
++// ========== 公开端（登录页未登录时读取）==========
++
++// 获取登录页配置（公开）
++export const getPublicLoginConfig = () => {
++  return request.get<LoginPageConfigVO>({ url: '/infra/page-config/public/login' })
++}
++
++// 获取平台样式配置（公开）
++export const getPublicPlatformConfig = () => {
++  return request.get<PlatformStyleConfigVO>({ url: '/infra/page-config/public/platform' })
++}
+diff --git a/src/layout/components/Logo/src/Logo.vue b/src/layout/components/Logo/src/Logo.vue
+index 663f135..e2f9575 100644
+--- a/src/layout/components/Logo/src/Logo.vue
++++ b/src/layout/components/Logo/src/Logo.vue
+@@ -1,6 +1,7 @@
+ <script lang="ts" setup>
+ import { computed, unref } from 'vue'
+ import { useAppStore } from '@/store/modules/app'
++import { usePageConfigStore } from '@/store/modules/pageConfig'
+ import { useDesign } from '@/hooks/web/useDesign'
+ import { getLayoutRenderMode, isHeaderNavLayout } from '@/utils/layout'
+ 
+@@ -20,8 +21,11 @@ const { getPrefixCls } = useDesign()
+ const prefixCls = getPrefixCls('logo')
+ 
+ const appStore = useAppStore()
++const pageConfigStore = usePageConfigStore()
+ 
+ const title = computed(() => appStore.getTitle)
++// 平台 Logo：配置了就用配置的，否则用内置 logo
++const logo = computed(() => pageConfigStore.platformLogoUrl || new URL('@/assets/imgs/logo.png', import.meta.url).href)
+ 
+ const layout = computed(() => appStore.getLayout)
+ 
+@@ -47,7 +51,7 @@ const show = computed(
+       to="/"
+     >
+       <!-- 图片 38px、左右内距 10px；标题空间不足时省略，顶栏让位给菜单“更多”入口 -->
+-      <img class="h-38px w-38px flex-none" src="@/assets/imgs/logo.png" />
++      <img class="h-38px w-38px flex-none" :src="logo" alt="logo" />
+       <div
+         v-if="show"
+         :class="[
+diff --git a/src/store/modules/pageConfig.ts b/src/store/modules/pageConfig.ts
+new file mode 100644
+index 0000000..67913d1
+--- /dev/null
++++ b/src/store/modules/pageConfig.ts
+@@ -0,0 +1,65 @@
++import { defineStore } from 'pinia'
++import { ref } from 'vue'
++import { store } from '@/store'
++import * as PageConfigApi from '@/api/infra/pageConfig'
++import { useAppStore } from './app'
++
++/**
++ * 页面配置 Store：登录页 / 平台样式
++ *
++ * 配置由「系统管理 -> 登录页面管理 / 平台页面管理」维护，
++ * 每次加载（重新登录）时从后端读取并应用，实现"保存后重新登录生效"。
++ */
++export const usePageConfigStore = defineStore('pageConfig', () => {
++  // 平台 Logo（布局 Logo 组件读取）
++  const platformLogoUrl = ref<string>('')
++  // 登录页配置（登录页组件读取）
++  const loginConfig = ref<PageConfigApi.LoginPageConfigVO>({})
++
++  /** 加载并应用平台样式（标题、Logo、明暗/主色） */
++  const applyPlatformConfig = async () => {
++    try {
++      const config = await PageConfigApi.getPublicPlatformConfig()
++      const appStore = useAppStore()
++      if (config.title) {
++        appStore.setTitle(config.title)
++      }
++      platformLogoUrl.value = config.logoUrl || ''
++      if (config.colorScheme === 'dark') {
++        appStore.setIsDark(true)
++      } else if (config.colorScheme === 'light') {
++        appStore.setIsDark(false)
++      } else if (config.colorScheme === 'custom') {
++        appStore.setIsDark(false)
++        if (config.primaryColor) {
++          appStore.setTheme({ elColorPrimary: config.primaryColor } as any)
++        }
++      }
++    } catch (e) {
++      // 读取失败时保留默认主题，不阻断应用
++      console.warn('[pageConfig] 加载平台样式配置失败，使用默认配置', e)
++    }
++  }
++
++  /** 加载登录页配置 */
++  const loadLoginConfig = async () => {
++    try {
++      loginConfig.value = (await PageConfigApi.getPublicLoginConfig()) || {}
++    } catch (e) {
++      console.warn('[pageConfig] 加载登录页配置失败，使用默认配置', e)
++      loginConfig.value = {}
++    }
++  }
++
++  return {
++    platformLogoUrl,
++    loginConfig,
++    applyPlatformConfig,
++    loadLoginConfig
++  }
++})
++
++/** 在 action / 非 setup 场景中获取 pageConfig store（显式传入 pinia 实例） */
++export const usePageConfigStoreWithOut = () => {
++  return usePageConfigStore(store)
++}
+diff --git a/src/store/modules/user.ts b/src/store/modules/user.ts
+index 04b6e2e..6c39eb7 100644
+--- a/src/store/modules/user.ts
++++ b/src/store/modules/user.ts
+@@ -85,6 +85,12 @@ export const useUserStore = defineStore('admin-user', {
+       this.isSetUser = true
+       wsCache.set(CACHE_KEY.USER, userInfo)
+       wsCache.set(CACHE_KEY.ROLE_ROUTERS, userInfo.menus)
++      // 每次登录成功（含重新登录）后重新应用平台样式配置：标题、Logo、配色。
++      // 运行时导入，避免与 pageConfig store 形成模块加载阶段的循环依赖。
++      // 用 usePageConfigStoreWithOut 显式传入当前 pinia 实例，与本项目其它 store 的用法一致。
++      import('./pageConfig').then(({ usePageConfigStoreWithOut }) => {
++        usePageConfigStoreWithOut().applyPlatformConfig()
++      })
+     },
+     async setUserAvatarAction(avatar: string) {
+       const userInfo = wsCache.get(CACHE_KEY.USER)
+diff --git a/src/views/Login/Login.vue b/src/views/Login/Login.vue
+index f3489bd..e0cbb90 100644
+--- a/src/views/Login/Login.vue
++++ b/src/views/Login/Login.vue
+@@ -1,5 +1,5 @@
+ <template>
+-  <main :class="[prefixCls, { 'is-dark': appStore.getIsDark }]">
++  <main :class="[prefixCls, { 'is-dark': appStore.getIsDark }]" :style="loginStyle">
+     <div class="ambient ambient--cyan" aria-hidden="true"></div>
+     <div class="ambient ambient--pink" aria-hidden="true"></div>
+ 
+@@ -7,9 +7,9 @@
+     <header class="login-header">
+       <div class="brand">
+         <span class="brand-mark">
+-          <img alt="" src="@/assets/imgs/logo.png" />
++          <img alt="" :src="loginLogo" />
+         </span>
+-        <span class="brand-name">{{ underlineToHump(appStore.getTitle) }}</span>
++        <span class="brand-name">{{ loginTitle }}</span>
+       </div>
+       <div class="login-tools">
+         <ThemeSwitch
+@@ -77,14 +77,22 @@
+         <!-- 忘记密码 -->
+         <ForgetPasswordForm class="w-full" />
+       </div>
++      <!-- 品牌信息 / 备案信息（由登录页配置控制） -->
++      <div v-if="showBrand || showIcp" class="login-footer-info">
++        <span v-if="showBrand">技术支持 · 芋道管理系统</span>
++        <span v-if="showBrand && showIcp" class="footer-sep">|</span>
++        <span v-if="showIcp">备案信息</span>
++      </div>
+     </section>
+   </main>
+ </template>
+ <script lang="ts" setup>
++import { computed, onMounted } from 'vue'
+ import { underlineToHump } from '@/utils'
+ 
+ import { useDesign } from '@/hooks/web/useDesign'
+ import { useAppStore } from '@/store/modules/app'
++import { usePageConfigStore } from '@/store/modules/pageConfig'
+ import { ThemeSwitch } from '@/layout/components/ThemeSwitch'
+ import { LocaleDropdown } from '@/layout/components/LocaleDropdown'
+ 
+@@ -106,8 +114,35 @@ useLoginState().setLoginState(LoginStateEnum.LOGIN)
+ 
+ const { t } = useI18n()
+ const appStore = useAppStore()
++const pageConfigStore = usePageConfigStore()
+ const { getPrefixCls } = useDesign()
+ const prefixCls = getPrefixCls('login')
++
++// ===== 登录页配置（进入登录页时从后端读取，保存后重新登录生效）=====
++onMounted(() => {
++  pageConfigStore.loadLoginConfig()
++})
++
++const loginTitle = computed(() => pageConfigStore.loginConfig.title || underlineToHump(appStore.getTitle))
++const loginLogo = computed(
++  () => pageConfigStore.loginConfig.logoUrl || new URL('@/assets/imgs/logo.png', import.meta.url).href
++)
++const showBrand = computed(() => !!pageConfigStore.loginConfig.showBrand)
++const showIcp = computed(() => !!pageConfigStore.loginConfig.showIcp)
++
++// 主题色 + 背景图：写成内联 CSS 变量，作用于登录页自身
++const loginStyle = computed(() => {
++  const cfg = pageConfigStore.loginConfig
++  const style: Record<string, string> = {}
++  if (cfg.themeColor) {
++    style['--login-blue'] = cfg.themeColor
++    style['--el-color-primary'] = cfg.themeColor
++  }
++  if (cfg.backgroundUrl) {
++    style['--login-bg-image'] = `url(${cfg.backgroundUrl})`
++  }
++  return style
++})
+ </script>
+ 
+ <style lang="scss" scoped>
+@@ -136,7 +171,8 @@ $prefix-cls: #{$namespace}-login;
+   isolation: isolate;
+   grid-template-columns: minmax(0, 56%) minmax(420px, 44%);
+ 
+-  // 左侧深色斜切面板与网格纹理固定在视口，表单区滚动时背景不移位
++  // 左侧深色斜切面板与网格纹理固定在视口，表单区滚动时背景不移位。
++  // 配置背景图时叠加半透明遮罩，保证左侧文案可读
+   &::before {
+     position: fixed;
+     z-index: -3;
+@@ -150,6 +186,15 @@ $prefix-cls: #{$namespace}-login;
+     clip-path: polygon(0 0, 92% 0, 100% 100%, 0 100%);
+   }
+ 
++  // 自定义背景图：覆盖在渐变面板之上（通过 --login-bg-image 注入）
++  &[style*='--login-bg-image']::before {
++    background-image:
++      linear-gradient(142deg, rgb(12 18 36 / 82%) 0%, rgb(17 26 50 / 78%) 52%, rgb(23 33 60 / 82%) 100%),
++      var(--login-bg-image);
++    background-size: cover;
++    background-position: center;
++  }
++
+   &::after {
+     position: fixed;
+     z-index: -2;
+@@ -560,6 +605,19 @@ $prefix-cls: #{$namespace}-login;
+ }
+ 
+ // 表单区随内容增高，由页面滚动承载，不固定卡片高度
++.login-footer-info {
++  display: flex;
++  justify-content: center;
++  gap: 8px;
++  margin-top: 16px;
++  font-size: 12px;
++  color: var(--login-muted);
++  text-align: center;
++  .footer-sep {
++    color: var(--login-line);
++  }
++}
++
+ .form-stage {
+   position: relative;
+   display: grid;
+@@ -567,6 +625,7 @@ $prefix-cls: #{$namespace}-login;
+   grid-column: 2;
+   grid-row: 1;
+   place-items: center;
++  align-content: center;
+ 
+   &::before {
+     position: absolute;
+diff --git a/src/views/Login/components/LoginForm.vue b/src/views/Login/components/LoginForm.vue
+index f27c26a..0f9cd5f 100644
+--- a/src/views/Login/components/LoginForm.vue
++++ b/src/views/Login/components/LoginForm.vue
+@@ -17,13 +17,23 @@
+       </el-col>
+       <el-col :span="24" class="px-10px">
+         <el-form-item v-if="loginData.tenantEnable === 'true'" prop="tenantName">
+-          <el-input
++          <el-select
+             v-model="loginData.loginForm.tenantName"
+             :placeholder="t('login.tenantNamePlaceholder')"
+-            :prefix-icon="iconHouse"
+-            link
+-            type="primary"
+-          />
++            class="w-full"
++            filterable
++            @change="handleTenantChange"
++          >
++            <template #prefix>
++              <el-icon><component :is="iconHouse" /></el-icon>
++            </template>
++            <el-option
++              v-for="item in tenantOptions"
++              :key="item.id"
++              :label="item.name"
++              :value="item.name"
++            />
++          </el-select>
+         </el-form-item>
+       </el-col>
+       <el-col :span="24" class="px-10px">
+@@ -84,58 +94,6 @@
+         mode="pop"
+         @success="handleLogin"
+       />
+-      <el-col :span="24" class="px-10px">
+-        <el-form-item>
+-          <el-row :gutter="5" justify="space-between" style="width: 100%">
+-            <el-col :span="8">
+-              <el-button class="w-full" @click="setLoginState(LoginStateEnum.MOBILE)">
+-                {{ t('login.btnMobile') }}
+-              </el-button>
+-            </el-col>
+-            <el-col :span="8">
+-              <el-button class="w-full" @click="handleQrcodeLogin">
+-                {{ t('login.btnQRCode') }}
+-              </el-button>
+-            </el-col>
+-            <el-col :span="8">
+-              <el-button class="w-full" @click="setLoginState(LoginStateEnum.REGISTER)">
+-                {{ t('login.btnRegister') }}
+-              </el-button>
+-            </el-col>
+-          </el-row>
+-        </el-form-item>
+-      </el-col>
+-      <el-divider content-position="center">{{ t('login.otherLogin') }}</el-divider>
+-      <el-col :span="24" class="px-10px">
+-        <el-form-item>
+-          <div class="w-full flex justify-between">
+-            <Icon
+-              v-for="(item, key) in socialList"
+-              :key="key"
+-              :icon="item.icon"
+-              :size="30"
+-              class="anticon cursor-pointer"
+-              color="#999"
+-              @click="doSocialLogin(item.type)"
+-            />
+-          </div>
+-        </el-form-item>
+-      </el-col>
+-      <el-divider content-position="center">萌新必读</el-divider>
+-      <el-col :span="24" class="px-10px">
+-        <el-form-item>
+-          <div class="w-full flex justify-between">
+-            <el-link href="https://doc.iocoder.cn/" target="_blank">📚开发指南</el-link>
+-            <el-link href="https://doc.iocoder.cn/video/" target="_blank">🔥视频教程</el-link>
+-            <el-link href="https://www.iocoder.cn/Interview/good-collection/" target="_blank">
+-              ⚡面试手册
+-            </el-link>
+-            <el-link href="http://static.yudao.iocoder.cn/mp/Aix9975.jpeg" target="_blank">
+-              🤝外包咨询
+-            </el-link>
+-          </div>
+-        </el-form-item>
+-      </el-col>
+     </el-row>
+   </el-form>
+ </template>
+@@ -147,21 +105,20 @@ import type { RouteLocationNormalizedLoaded } from 'vue-router'
+ import { useIcon } from '@/hooks/web/useIcon'
+ 
+ import * as authUtil from '@/utils/auth'
+-import { buildSocialRedirectUri } from '@/utils/social'
+ import * as LoginApi from '@/api/login'
++import { getTenantList } from '@/api/system/tenant'
+ import { LoginStateEnum, resolveLoginRedirect, useFormValid, useLoginState } from './useLogin'
+ 
+ defineOptions({ name: 'LoginForm' })
+ 
+ const { t } = useI18n()
+-const message = useMessage()
+ const iconHouse = useIcon({ icon: 'ep:house' })
+ const iconAvatar = useIcon({ icon: 'ep:avatar' })
+ const iconLock = useIcon({ icon: 'ep:lock' })
+ const formLogin = ref()
+ const { validForm } = useFormValid(formLogin)
+ const { setLoginState, getLoginState } = useLoginState()
+-const { currentRoute, push, resolve } = useRouter()
++const { currentRoute, push } = useRouter()
+ const redirect = ref<string>('')
+ const loginLoading = ref(false)
+ const verify = ref()
+@@ -187,15 +144,31 @@ const loginData = reactive({
+   }
+ })
+ 
+-const socialList = [
+-  { icon: 'ant-design:wechat-filled', type: 30 },
+-  { icon: 'ant-design:dingtalk-circle-filled', type: 20 },
+-  { icon: 'ant-design:github-filled', type: 0 },
+-  { icon: 'ant-design:alipay-circle-filled', type: 0 }
+-]
++// 租户下拉选项（来自系统公开接口 simple-list，仅返回启用租户）
++const tenantOptions = ref<Array<{ id: number; name: string }>>([])
++const loadTenants = async () => {
++  if (loginData.tenantEnable !== 'true') return
++  try {
++    const list = await getTenantList()
++    tenantOptions.value = Array.isArray(list) ? list : []
++    // 若默认值不在列表中，回退到第一个租户
++    if (
++      tenantOptions.value.length > 0 &&
++      !tenantOptions.value.some((t) => t.name === loginData.loginForm.tenantName)
++    ) {
++      loginData.loginForm.tenantName = tenantOptions.value[0].name
++    }
++  } catch (e) {
++    // 列表加载失败时保留输入框中的默认值，不影响手工输入登录
++  }
++}
++// 选中租户后同步写入 tenant-id（登录接口从缓存读取该请求头）
++const handleTenantChange = (name: string) => {
++  const hit = tenantOptions.value.find((t) => t.name === name)
++  if (hit) authUtil.setTenantId(hit.id)
++}
+ 
+-// 登录进行中的同步锁：Enter 与点击、验证码 success 重复回调只触发一次登录；
+-// 不复用 loginLoading，避免社交登录失败未复位 loginLoading 时阻塞账号登录
++// 登录进行中的同步锁：Enter 与点击、验证码 success 重复回调只触发一次登录
+ let loginPending = false
+ // 获取验证码
+ const getCode = async () => {
+@@ -218,11 +191,6 @@ const getTenantId = async () => {
+     authUtil.setTenantId(res)
+   }
+ }
+-// 扫码登录与账号登录一样，先确定租户。
+-const handleQrcodeLogin = async () => {
+-  await getTenantId()
+-  setLoginState(LoginStateEnum.QR_CODE)
+-}
+ // 记住我
+ const getLoginFormCache = () => {
+   const loginForm = authUtil.getLoginForm()
+@@ -296,41 +264,6 @@ const handleLogin = async (params: any) => {
+   }
+ }
+ 
+-// 社交登录
+-const doSocialLogin = async (type: number) => {
+-  if (type === 0) {
+-    message.error('此方式未配置')
+-  } else {
+-    loginLoading.value = true
+-    if (loginData.tenantEnable === 'true') {
+-      // 尝试先通过 tenantName 获取租户
+-      await getTenantId()
+-      // 如果获取不到，则需要弹出提示，进行处理
+-      if (!authUtil.getTenantId()) {
+-        try {
+-          const data = await message.prompt('请输入租户名称', t('common.reminder'))
+-          if (data?.action !== 'confirm') throw 'cancel'
+-          const res = await LoginApi.getTenantIdByName(data.value)
+-          authUtil.setTenantId(res)
+-        } catch (error) {
+-          if (error === 'cancel') return
+-        } finally {
+-          loginLoading.value = false
+-        }
+-      }
+-    }
+-    // 计算 redirectUri
+-    // 注意: type、redirect 需要先 encode 一次，否则钉钉回调会丢失。
+-    // 配合 social-login.vue#getUrlValue() 使用
+-    const redirectUri = buildSocialRedirectUri(resolve('/social-login').href, {
+-      type,
+-      redirect: redirect.value || '/'
+-    })
+-
+-    // 进行跳转
+-    window.location.href = await LoginApi.socialAuthRedirect(type, encodeURIComponent(redirectUri))
+-  }
+-}
+ // 取消记住我时，立即清除已缓存的登录信息
+ watch(
+   () => loginData.loginForm.rememberMe,
+@@ -351,6 +284,7 @@ watch(
+ )
+ onMounted(() => {
+   getLoginFormCache()
++  loadTenants()
+   getTenantByWebsite()
+ })
+ </script>
+diff --git a/src/views/infra/pageConfig/login/index.vue b/src/views/infra/pageConfig/login/index.vue
+new file mode 100644
+index 0000000..7896294
+--- /dev/null
++++ b/src/views/infra/pageConfig/login/index.vue
+@@ -0,0 +1,211 @@
++<template>
++  <div class="page-config">
++    <el-form :model="formData" label-width="120px" v-loading="loading">
++      <el-form-item label="登录方式">
++        <el-radio-group v-model="formData.loginMode">
++          <el-radio value="plugin">登录页插件</el-radio>
++          <el-radio value="web">设置登录网页</el-radio>
++        </el-radio-group>
++        <el-input
++          v-if="formData.loginMode === 'web'"
++          v-model="formData.loginUrl"
++          placeholder="请输入自定义登录网页地址"
++          class="ml-10px w-300px"
++        />
++      </el-form-item>
++
++      <el-form-item label="登录标题">
++        <el-input v-model="formData.title" placeholder="请输入登录标题" class="w-340px" />
++      </el-form-item>
++
++      <el-form-item label="显示品牌信息">
++        <el-switch v-model="formData.showBrand" />
++        <span class="ml-10px text-12px text-gray-500">控制登录页底部是否显示品牌信息</span>
++      </el-form-item>
++
++      <el-form-item label="显示备案信息">
++        <el-switch v-model="formData.showIcp" />
++        <span class="ml-10px text-12px text-gray-500">控制登录页底部是否显示备案信息</span>
++      </el-form-item>
++
++      <el-form-item label="登录风格">
++        <div class="flex gap-16px">
++          <div
++            class="style-card"
++            :class="{ active: formData.style === 'default' }"
++            @click="formData.style = 'default'"
++          >
++            <div class="style-thumb style-thumb--default">
++              <div class="mini-login-box"><i></i><i></i><b></b></div>
++            </div>
++            <div class="style-card-name">默认</div>
++          </div>
++          <div
++            class="style-card"
++            :class="{ active: formData.style === 'blue' }"
++            @click="formData.style = 'blue'"
++          >
++            <div class="style-thumb style-thumb--blue">
++              <div class="mini-login-box"><i></i><i></i><b></b></div>
++            </div>
++            <div class="style-card-name">FR蔚蓝主题</div>
++          </div>
++        </div>
++      </el-form-item>
++
++      <el-form-item label="登录Logo">
++        <UploadImg v-model="formData.logoUrl" :limit="1" />
++        <span class="ml-10px text-12px text-gray-500">建议尺寸不小于 100*100，支持 PNG、JPG</span>
++      </el-form-item>
++
++      <el-form-item label="登录主题色">
++        <el-color-picker v-model="formData.themeColor" />
++        <span class="ml-10px text-12px text-gray-500">用于按钮等组件颜色</span>
++      </el-form-item>
++
++      <el-form-item label="背景图片">
++        <UploadImg v-model="formData.backgroundUrl" :limit="1" />
++        <span class="ml-10px text-12px text-gray-500">建议尺寸不小于 1920*1080，支持 PNG、JPG</span>
++      </el-form-item>
++    </el-form>
++
++    <div class="page-actions">
++      <el-button type="primary" :loading="saving" @click="handleSave">保存配置</el-button>
++      <el-button @click="handleReset">重置</el-button>
++      <el-button @click="handlePreview">预览登录页</el-button>
++      <span class="ml-12px text-12px text-gray-400">保存后重新登录即可生效</span>
++    </div>
++  </div>
++</template>
++
++<script lang="ts" setup>
++import { ref, reactive, onMounted } from 'vue'
++import { ElMessage } from 'element-plus'
++import { UploadImg } from '@/components/UploadFile'
++import * as PageConfigApi from '@/api/infra/pageConfig'
++
++defineOptions({ name: 'PageConfigLogin' })
++
++const loading = ref(false)
++const saving = ref(false)
++const formData = reactive<PageConfigApi.LoginPageConfigVO>({
++  loginMode: 'plugin',
++  loginUrl: '',
++  title: '',
++  showBrand: false,
++  showIcp: false,
++  style: 'default',
++  logoUrl: '',
++  themeColor: '#1e88e5',
++  backgroundUrl: ''
++})
++
++const loadConfig = async () => {
++  loading.value = true
++  try {
++    const data = await PageConfigApi.getPageConfig()
++    Object.assign(formData, data.login || {})
++  } finally {
++    loading.value = false
++  }
++}
++
++const handleSave = async () => {
++  saving.value = true
++  try {
++    await PageConfigApi.saveLoginConfig(formData)
++    ElMessage.success('登录页配置已保存，重新登录即可生效')
++  } finally {
++    saving.value = false
++  }
++}
++
++const handleReset = () => {
++  loadConfig()
++}
++
++const handlePreview = () => {
++  // 新标签打开登录页预览（退出登录后查看效果）
++  ElMessage.info('请在浏览器无痕窗口打开登录页查看效果，或退出登录后查看')
++  window.open('/login', '_blank')
++}
++
++onMounted(() => {
++  loadConfig()
++})
++</script>
++
++<style scoped>
++.page-config {
++  padding: 20px;
++  background: var(--el-bg-color);
++  border-radius: 8px;
++}
++.page-actions {
++  margin-top: 20px;
++  padding-top: 20px;
++  border-top: 1px solid var(--el-border-color-light);
++}
++.style-card {
++  width: 200px;
++  border: 2px solid var(--el-border-color);
++  border-radius: 6px;
++  cursor: pointer;
++  overflow: hidden;
++  transition: all 0.2s;
++}
++.style-card:hover {
++  border-color: var(--el-color-primary);
++}
++.style-card.active {
++  border-color: var(--el-color-primary);
++  box-shadow: 0 0 0 1px var(--el-color-primary);
++}
++.style-thumb {
++  position: relative;
++  height: 116px;
++  display: flex;
++  align-items: center;
++  justify-content: center;
++}
++.style-thumb--default {
++  background: linear-gradient(135deg, #eaf0f8, #c8d7ea);
++}
++.style-thumb--blue {
++  background: linear-gradient(135deg, #1666d8, #2aa8e8);
++}
++.mini-login-box {
++  width: 104px;
++  height: 74px;
++  padding: 11px;
++  background: #fff;
++  border-radius: 4px;
++  box-shadow: 0 6px 16px rgb(0 0 0 / 18%);
++}
++.mini-login-box i {
++  display: block;
++  height: 5px;
++  margin-bottom: 7px;
++  background: #e4e7ed;
++  border-radius: 2px;
++}
++.mini-login-box i:nth-child(2) {
++  width: 60%;
++}
++.mini-login-box b {
++  display: block;
++  height: 10px;
++  margin-top: 9px;
++  background: var(--el-color-primary);
++  border-radius: 2px;
++}
++.style-card-name {
++  padding: 10px 12px;
++  font-size: 13px;
++  text-align: center;
++}
++.style-card.active .style-card-name {
++  color: var(--el-color-primary);
++  font-weight: 600;
++}
++</style>
+diff --git a/src/views/infra/pageConfig/platform/index.vue b/src/views/infra/pageConfig/platform/index.vue
+new file mode 100644
+index 0000000..a8d9cea
+--- /dev/null
++++ b/src/views/infra/pageConfig/platform/index.vue
+@@ -0,0 +1,219 @@
++<template>
++  <div class="page-config">
++    <el-form :model="formData" label-width="120px" v-loading="loading">
++      <el-form-item label="平台标题">
++        <el-input v-model="formData.title" placeholder="请输入平台标题" class="w-340px" />
++      </el-form-item>
++
++      <el-form-item label="平台Logo">
++        <UploadImg v-model="formData.logoUrl" :limit="1" />
++        <span class="ml-10px text-12px text-gray-500">建议尺寸不小于 60*60，支持 PNG、JPG</span>
++      </el-form-item>
++
++      <el-form-item label="配色">
++        <div class="flex gap-16px">
++          <div
++            class="color-card"
++            :class="{ active: formData.colorScheme === 'light' }"
++            @click="formData.colorScheme = 'light'"
++          >
++            <div class="color-thumb color-thumb--light">
++              <div class="thumb-side"></div>
++              <div class="thumb-main"><div class="thumb-bar"></div><div class="thumb-chart"><i></i><i></i><i></i></div></div>
++            </div>
++            <div class="color-card-name">浅色</div>
++          </div>
++          <div
++            class="color-card"
++            :class="{ active: formData.colorScheme === 'dark' }"
++            @click="formData.colorScheme = 'dark'"
++          >
++            <div class="color-thumb color-thumb--dark">
++              <div class="thumb-side"></div>
++              <div class="thumb-main"><div class="thumb-bar"></div><div class="thumb-chart"><i></i><i></i><i></i></div></div>
++            </div>
++            <div class="color-card-name">深色</div>
++          </div>
++          <div
++            class="color-card"
++            :class="{ active: formData.colorScheme === 'custom' }"
++            @click="formData.colorScheme = 'custom'"
++          >
++            <div class="color-thumb color-thumb--custom">
++              <div class="custom-art">✦</div>
++            </div>
++            <div class="color-card-name">自定义</div>
++          </div>
++        </div>
++      </el-form-item>
++
++      <el-form-item v-if="formData.colorScheme === 'custom'" label="自定义主色">
++        <el-color-picker v-model="formData.primaryColor" />
++        <span class="ml-10px text-12px text-gray-500">自定义配色方案的主色调</span>
++      </el-form-item>
++    </el-form>
++
++    <div class="page-actions">
++      <el-button type="primary" :loading="saving" @click="handleSave">保存配置</el-button>
++      <el-button @click="handleReset">重置</el-button>
++      <span class="ml-12px text-12px text-gray-400">保存后重新登录即可生效</span>
++    </div>
++  </div>
++</template>
++
++<script lang="ts" setup>
++import { ref, reactive, onMounted } from 'vue'
++import { ElMessage } from 'element-plus'
++import { UploadImg } from '@/components/UploadFile'
++import * as PageConfigApi from '@/api/infra/pageConfig'
++
++defineOptions({ name: 'PageConfigPlatform' })
++
++const loading = ref(false)
++const saving = ref(false)
++const formData = reactive<PageConfigApi.PlatformStyleConfigVO>({
++  title: '',
++  logoUrl: '',
++  colorScheme: 'light',
++  primaryColor: '#409eff'
++})
++
++const loadConfig = async () => {
++  loading.value = true
++  try {
++    const data = await PageConfigApi.getPageConfig()
++    Object.assign(formData, data.platform || {})
++  } finally {
++    loading.value = false
++  }
++}
++
++const handleSave = async () => {
++  saving.value = true
++  try {
++    await PageConfigApi.savePlatformConfig(formData)
++    ElMessage.success('平台样式配置已保存，重新登录即可生效')
++  } finally {
++    saving.value = false
++  }
++}
++
++const handleReset = () => {
++  loadConfig()
++}
++
++onMounted(() => {
++  loadConfig()
++})
++</script>
++
++<style scoped>
++.page-config {
++  padding: 20px;
++  background: var(--el-bg-color);
++  border-radius: 8px;
++}
++.page-actions {
++  margin-top: 20px;
++  padding-top: 20px;
++  border-top: 1px solid var(--el-border-color-light);
++}
++.color-card {
++  width: 200px;
++  border: 2px solid var(--el-border-color);
++  border-radius: 6px;
++  cursor: pointer;
++  overflow: hidden;
++  transition: all 0.2s;
++}
++.color-card:hover {
++  border-color: var(--el-color-primary);
++}
++.color-card.active {
++  border-color: var(--el-color-primary);
++  box-shadow: 0 0 0 1px var(--el-color-primary);
++}
++.color-thumb {
++  position: relative;
++  height: 116px;
++  display: flex;
++  align-items: center;
++  justify-content: center;
++}
++.color-thumb--light {
++  background: #f7f9fc;
++}
++.color-thumb--dark {
++  background: #232c3b;
++}
++.color-thumb--custom {
++  background: linear-gradient(135deg, #5b8ff9, #2f6bd8);
++}
++.thumb-side {
++  position: absolute;
++  left: 0;
++  top: 0;
++  bottom: 0;
++  width: 32px;
++  background: #eef1f6;
++}
++.color-thumb--dark .thumb-side {
++  background: #1b2432;
++}
++.thumb-main {
++  position: absolute;
++  left: 32px;
++  right: 0;
++  top: 0;
++  bottom: 0;
++  padding: 8px;
++}
++.thumb-bar {
++  height: 8px;
++  background: #e4eaf2;
++  border-radius: 1px;
++  margin-bottom: 7px;
++}
++.color-thumb--dark .thumb-bar {
++  background: #344058;
++}
++.thumb-chart {
++  height: 46px;
++  display: flex;
++  align-items: flex-end;
++  gap: 5px;
++  padding: 6px 8px;
++  background: #fff;
++  border: 1px solid #e4eaf2;
++}
++.color-thumb--dark .thumb-chart {
++  background: #2c374b;
++  border-color: #3a4760;
++}
++.thumb-chart i {
++  flex: 1;
++  background: #5b8ff9;
++  border-radius: 1px 1px 0 0;
++  height: 55%;
++}
++.thumb-chart i:nth-child(2) {
++  height: 80%;
++  background: #61ddaa;
++}
++.thumb-chart i:nth-child(3) {
++  height: 40%;
++}
++.custom-art {
++  font-size: 42px;
++  color: #fff;
++}
++.color-card-name {
++  padding: 10px 12px;
++  font-size: 13px;
++  text-align: center;
++}
++.color-card.active .color-card-name {
++  color: var(--el-color-primary);
++  font-weight: 600;
++}
++</style>
+-- 
+2.55.0.windows.3
+
